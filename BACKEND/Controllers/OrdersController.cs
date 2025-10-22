@@ -1,5 +1,8 @@
 ﻿using BACKEND.DTO;
 using BACKEND.Models;
+using BACKEND.Services;
+using BACKEND.Validators;
+using FluentValidation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -10,79 +13,36 @@ namespace BACKEND.Controllers
     [ApiController]
     public class OrdersController : ControllerBase
     {
-        private ElgueroContext _context;
+        private IValidator<OrderInsertDTO> _orderInsertValidator;
 
-        public OrdersController(ElgueroContext context)
+        private IValidator<OrderUpdateDTO> _orderUpdateValidator;
+
+        private IOrderService _orderService;
+
+        public OrdersController(ElgueroContext context,
+            IValidator<OrderInsertDTO> orderInsertValidator, 
+            IValidator<OrderUpdateDTO> orderUpdateValidator,
+            IOrderService orderService
+            )
         {
-            _context = context;
+            _orderInsertValidator = orderInsertValidator;
+            _orderUpdateValidator = orderUpdateValidator;
+            _orderService = orderService;
         }
-
-        [HttpGet("/flavors")]
-
-        public async Task<IEnumerable<FlavorDTO>> GetFlavors()
-        {
-            return await _context.Flavors
-                .Select(b => new FlavorDTO
-                {
-                    Id = b.FlavorId,
-                    Name = b.Name,
-                }).ToListAsync();
-        }
-
-
-        [HttpGet("/flavors/{id}")]
-        public async Task<ActionResult<FlavorDTO>> GetByIDFlavors(int id)
-        {
-            var flavor = await _context.Flavors.FindAsync(id);
-
-            if (flavor == null)
-            {
-                return NotFound();
-            }
-
-            var flavorDTO = new FlavorDTO
-            {
-                Id = flavor.FlavorId
-                , Name = flavor.Name
-            };
-
-            return Ok(flavorDTO);
-        }
-
         [HttpGet]
         public async Task<IEnumerable<OrderDTO>> GetOrders()
         {
-            return await _context.Orders
-                .Select(b => new OrderDTO
-                {
-                    Id = b.Id,
-                    CustomerName = b.CustomerName,
-                    OrderDate = b.OrderDate,
-                    quantity = b.quantity,
-                    FlavorId = b.FlavorId
-                }).ToListAsync();
+            return await _orderService.GetOrders();
         }
 
         [HttpGet("{id}")]
         public async Task<ActionResult<OrderDTO>> GetByID(int id)
         {
-            var order = await _context.Orders.FindAsync(id);
+            var orderDTO = await _orderService.GetByID(id);
 
-            if (order == null)
-            {
-                return NotFound();
-            }
+            return orderDTO == null ? NotFound() : Ok(orderDTO);
 
-            var orderDTO = new OrderDTO
-            {
-                Id = order.Id,
-                CustomerName = order.CustomerName,
-                OrderDate = order.OrderDate,
-                quantity = order.quantity,
-                FlavorId = order.FlavorId
-            };
-
-            return Ok(orderDTO);
+            
         }
 
 
@@ -90,71 +50,46 @@ namespace BACKEND.Controllers
 
         public async Task<ActionResult<OrderDTO>> Add(OrderInsertDTO orderInsertDTO)
         {
-            var order = new Order()
-            {
-                CustomerName = orderInsertDTO.CustomerName,
-                OrderDate = DateTime.Now,
-                FlavorId = orderInsertDTO.FlavorId,
-                quantity = orderInsertDTO.quantity,
-            };
 
-            await _context.Orders.AddAsync(order);
-            await _context.SaveChangesAsync();
+            var validationResult = await _orderInsertValidator.ValidateAsync(orderInsertDTO);
 
-            var orderDTO = new OrderDTO()
+            if (!validationResult.IsValid)
             {
-                Id = order.Id,
-                CustomerName = order.CustomerName,
-                OrderDate = order.OrderDate,
-                quantity = order.quantity,
-                FlavorId = order.FlavorId
-            };
-            return CreatedAtAction(nameof(GetByID), new { id = order.Id }, orderDTO);
+                return BadRequest(validationResult.Errors);
+            }
+
+           var orderDTO = await _orderService.Add(orderInsertDTO);
+
+           
+            return CreatedAtAction(nameof(GetByID), new { id = orderDTO.Id }, orderDTO);
         }
 
         [HttpPut("{id}")]
 
         public async Task<ActionResult<OrderDTO>> Update(int id, OrderUpdateDTO orderUpdateDTO)
         {
-            var order = await _context.Orders.FindAsync(id);
-            if (order == null)
+           
+
+            var validationResult = await _orderUpdateValidator.ValidateAsync(orderUpdateDTO);
+
+            if (!validationResult.IsValid)
             {
-                return NotFound();
+                return BadRequest(validationResult.Errors);
             }
-            order.CustomerName = orderUpdateDTO.CustomerName;
-            order.OrderDate = DateTime.Now;
-            order.quantity = orderUpdateDTO.quantity;
-            order.FlavorId = orderUpdateDTO.FlavorId;
 
-            await _context.SaveChangesAsync();
+            var orderDTO = await _orderService.Update(id, orderUpdateDTO);
 
-            var orderDTO = new OrderDTO()
-            {
-                Id = order.Id,
-                CustomerName = order.CustomerName,
-                OrderDate = order.OrderDate,
-                quantity = order.quantity,
-                FlavorId = order.FlavorId
-            };
-
-            return(Ok(orderDTO));
+            return orderDTO == null ? NotFound() : Ok(orderDTO) ;
         }
 
         [HttpDelete("{id}")]
 
-        public async Task<ActionResult> Delete(int id)
+        public async Task<ActionResult<OrderDTO>> Delete(int id)
         {
-            var order = _context.Orders.Find(id);
+            var orderDTO = await _orderService.Delete(id);
 
-            if (order == null) { 
-               return NotFound();
-            }
 
-             _context.Orders.Remove(order);
-
-            await _context.SaveChangesAsync();
-
-            return Ok();
+            return orderDTO == null ? NotFound() : Ok(orderDTO);
         }
 
     }
